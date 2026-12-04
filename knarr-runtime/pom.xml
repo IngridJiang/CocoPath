@@ -109,6 +109,22 @@
         </dependency>
         -->
 
+        <!-- Option 4: Use internal hvac-building-integration module (HVAC CASE STUDY) -->
+        <!-- One user input (fire damper x) propagated transitively io -> hvac -> building -->
+
+        <!--
+        <dependency>
+            <groupId>edu.neu.ccs.prl.galette</groupId>
+            <artifactId>hvac-building-integration-consistency</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>edu.neu.ccs.prl.galette</groupId>
+            <artifactId>hvac-building-integration-vsum</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        -->
+
         <!-- Vitruvius framework dependencies (required for either option) -->
         <dependency>
             <groupId>tools.vitruv</groupId>

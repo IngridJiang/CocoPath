@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="io" nsURI="http://vitruv.tools/methodologisttemplate/io" nsPrefix="io">
+
+  <!-- Enumerations -->
+  <eClassifiers xsi:type="ecore:EEnum" name="FireDamperStatus">
+    <eLiterals name="OPEN"   value="0"/>
+    <eLiterals name="CLOSED" value="1"/>
+    <eLiterals name="FAULT"  value="2"/>
+  </eClassifiers>
+
+  <eClassifiers xsi:type="ecore:EEnum" name="FireDamperType">
+    <eLiterals name="MOTOR"   value="0"/>
+    <eLiterals name="FUSIBLE" value="1"/>
+  </eClassifiers>
+
+  <eClassifiers xsi:type="ecore:EEnum" name="SensorType">
+    <eLiterals name="TEMPERATURE" value="0"/>
+    <eLiterals name="SMOKE"       value="1"/>
+    <eLiterals name="PRESSURE"    value="2"/>
+    <eLiterals name="HUMIDITY"    value="3"/>
+  </eClassifiers>
+
+  <eClassifiers xsi:type="ecore:EEnum" name="ActuatorType">
+    <eLiterals name="ELECTRIC" value="0"/>
+    <eLiterals name="PNEUMATIC" value="1"/>
+    <eLiterals name="HYDRAULIC" value="2"/>
+  </eClassifiers>
+
+  <!-- Root container -->
+  <eClassifiers xsi:type="ecore:EClass" name="AutomationSystem">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name"
+        lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="components"
+        upperBound="-1" containment="true" eType="#//Component"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="connections"
+        upperBound="-1" containment="true" eType="#//Connection"/>
+  </eClassifiers>
+
+  <!-- Abstract base component -->
+  <eClassifiers xsi:type="ecore:EClass" name="Component" abstract="true">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="id"
+        lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="outgoingConnections"
+        upperBound="-1" eType="#//Connection" eOpposite="#//Connection/source"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="incomingConnections"
+        upperBound="-1" eType="#//Connection" eOpposite="#//Connection/target"/>
+  </eClassifiers>
+
+  <!-- Connection between components -->
+  <eClassifiers xsi:type="ecore:EClass" name="Connection">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="source"
+        lowerBound="1" eType="#//Component" eOpposite="#//Component/outgoingConnections"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="target"
+        lowerBound="1" eType="#//Component" eOpposite="#//Component/incomingConnections"/>
+  </eClassifiers>
+
+  <!-- Sensor - monitors components -->
+  <eClassifiers xsi:type="ecore:EClass" name="Sensor" eSuperTypes="#//Component">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="sensorType"
+        lowerBound="1" eType="#//SensorType"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="unit"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="monitors"
+        upperBound="-1" eType="#//Component"/>
+  </eClassifiers>
+
+  <!-- Actuator - controls components -->
+  <eClassifiers xsi:type="ecore:EClass" name="Actuator" eSuperTypes="#//Component">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="actuatorType"
+        lowerBound="1" eType="#//ActuatorType"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="controls"
+        upperBound="-1" eType="#//Component"/>
+  </eClassifiers>
+
+  <!-- FireDamper - specific controllable device -->
+  <eClassifiers xsi:type="ecore:EClass" name="FireDamper" eSuperTypes="#//Component">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="status"
+        eType="#//FireDamperStatus"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="damperType"
+        lowerBound="1" eType="#//FireDamperType"/>
+  </eClassifiers>
+
+</ecore:EPackage>

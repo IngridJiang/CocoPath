@@ -1,0 +1,126 @@
+
+import java.io.File
+
+import "http://vitruv.tools/methodologisttemplate/io" as io
+import "http://vitruv.tools/methodologisttemplate/hvac" as hvac
+
+reactions: io2hvac
+in reaction to changes in io
+execute actions in hvac
+
+
+reaction AutomationSystemInsertedAsRoot {
+	after element io::AutomationSystem inserted as root
+  
+	call createAndRegisterAirSystem(newValue)
+}
+
+routine createAndRegisterAirSystem(io::AutomationSystem automationsystem) {
+	match {
+
+		require absence of hvac::AirSystem corresponding to automationsystem
+	}
+  create {
+
+    val aRoot = new hvac::AirSystem
+    val aRoom = new hvac::Room
+    val roomSz  = new hvac::Size
+    val aDuct   = new hvac::Duct
+    val ductSz  = new hvac::Size
+    val ductPos = new hvac::Position
+  }
+	update {
+    aRoot.name = automationsystem.name
+    aRoom.name = "DefaultRoom"
+    roomSz.width   = 0
+    roomSz.height  = 0
+    roomSz.length  = 0
+    aRoom.size     = roomSz
+    aRoot.rooms.add(aRoom)
+
+    ductSz.width   = 0
+    ductSz.height  = 0
+    ductSz.length  = 0
+    aDuct.size     = ductSz
+
+    ductPos.x      = 0
+    ductPos.y      = 0
+    ductPos.z      = 0
+    aDuct.id       = "default-duct"
+    aDuct.position = ductPos
+    aDuct.locatedIn = aRoom
+
+    aRoot.ducts.add(aDuct)
+    persistProjectRelative(automationsystem, aRoot, new File("").toString() + "example.hvac")
+
+		addCorrespondenceBetween(automationsystem, aRoot)
+	}
+}
+
+
+reaction FireDamperInsertedIntoAutomationSystem {
+  
+	after element io::FireDamper inserted in io::AutomationSystem[components]
+	call createAndInsertFireDamper(affectedEObject, newValue)
+}
+
+routine createAndInsertFireDamper(io::AutomationSystem automationsystem, io::FireDamper firedamper) {
+	match {
+		require absence of hvac::FireDamper corresponding to firedamper
+        val mRoot = retrieve hvac::AirSystem corresponding to automationsystem
+	}
+  create {
+    val hfireDamper = new hvac::FireDamper
+	  val position = new hvac::Position
+  }
+	update {
+        val chosenDuct = mRoot.ducts.head
+        val ductSize = chosenDuct.size
+        val ductPos = chosenDuct.position
+        val room = mRoot.rooms.head
+        val roomSize = room.size
+
+        val X_MSG = "Enter X-coordinate of the Fire Damper"
+        val Y_MSG = "Enter Y-coordinate of the Fire Damper"
+        val Z_MSG = "Enter Z-coordinate of the Fire Damper"
+
+        var xInput = userInteractor.textInputDialogBuilder.message(X_MSG).startInteraction()
+        var yInput = userInteractor.textInputDialogBuilder.message(Y_MSG).startInteraction()
+        var zInput = userInteractor.textInputDialogBuilder.message(Z_MSG).startInteraction()
+
+        var int xVal = 0
+        var int yVal = 0
+        var int zVal = 0
+
+        // Process user choice with symbolic execution
+        // X-axis domain: x >= 0 AND x <= roomSize.length AND x >= ductPos.x AND x <= (ductPos.x + ductSize.length)
+        try {
+            val Val = Integer::parseInt(xInput)
+            if (Val >= 0 && Val <= roomSize.length && Val >= ductPos.x && Val <= (ductPos.x + ductSize.length)) xVal = Val
+            } catch (Exception e) {}
+
+        // Process user choice with symbolic execution
+        // Y-axis domain: y >= 0 AND y <= roomSize.width AND y >= ductPos.y AND y <= (ductPos.y + ductSize.width)
+        try {
+            val Val = Integer::parseInt(yInput)
+            if (Val >= 0 && Val <= roomSize.width && Val >= ductPos.y && Val <= (ductPos.y + ductSize.width)) yVal = Val
+            } catch (Exception e) {}
+
+        // Process user choice with symbolic execution
+        // Z-axis domain: z >= 0 AND z <= roomSize.height AND z >= ductPos.z AND z <= (ductPos.z + ductSize.height)
+        try {
+            val Val = Integer::parseInt(zInput)
+            if (Val >= 0 && Val <= roomSize.height && Val >= ductPos.z && Val <= (ductPos.z + ductSize.height)) zVal = Val
+            } catch (Exception e) {}
+
+        position.x = xVal
+        position.y = yVal
+        position.z = zVal
+
+        hfireDamper.id = firedamper.id
+        hfireDamper.position = position
+        hfireDamper.installedIn = chosenDuct
+        mRoot.components.add(hfireDamper)
+        addCorrespondenceBetween(firedamper, hfireDamper)
+	}
+}

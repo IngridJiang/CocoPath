@@ -110,6 +110,11 @@ CocoPath/
 │   ├── consistency/src/main/reactions/           # CPRs for brake-to-control mapping
 │   └── vsum/                                     # VSUM configuration and test entry points
 │
+├── hvac-building-integration/                    # io -> hvac -> building case study (transitive)
+│   ├── model/                                    # io, hvac, building metamodels
+│   ├── consistency/                              # io2hvac + hvac2building CPRs (generated Java, symbolic hooks)
+│   └── vsum/                                     # VSUM scenario (Test.insertFireDamper)
+│
 └── README.md                                      # This file
 ```
 
@@ -164,6 +169,7 @@ cd knarr-runtime
 ./run-symbolic-execution-adapted.sh --multivar        # Multi-variable AMALTHEA exploration (25 paths)
 ./run-symbolic-execution-adapted.sh --brake           # BrakeDisc-ControlSystem, single disc (10 paths)
 ./run-symbolic-execution-adapted.sh --brake-multivar  # BrakeDisc-ControlSystem, two discs 
+./run-symbolic-execution-adapted.sh --hvac           # io -> hvac -> building, one input across two CPRs (7 paths)
 ```
 
 **Windows:**
@@ -182,6 +188,7 @@ run-symbolic-execution-adapted.bat brake-multivar
 .\run-symbolic-execution-adapted.ps1 -MultiVar
 .\run-symbolic-execution-adapted.ps1 -Brake
 .\run-symbolic-execution-adapted.ps1 -BrakeMultiVar
+.\run-symbolic-execution-adapted.ps1 -Hvac
 ```
 
 ### Execution Modes
@@ -204,6 +211,11 @@ run-symbolic-execution-adapted.bat brake-multivar
 #### Brake Two-Disc (`--brake-multivar`)
 - Explores insertion of two `BrakeDisc` instances simultaneously (4 symbolic variables)
 - Output: `execution_paths_brake_multivar.json` and models in `galette-output-brake-multivar-{p1}_{c1}_{p2}_{c2}/`
+
+#### HVAC-Building (`--hvac` / `-Hvac`)
+- One symbolic input (fire damper x), constrained by two CPRs that write to two different metamodels
+- Generates 7 paths, explored with `PathExplorer.exploreAllBranches`
+- Output: `execution_paths_hvac.json` and models in `galette-output-hvac-{x}/`
 
 ### Expected Output
 
@@ -289,6 +301,39 @@ When a `BrakeDisc` is inserted, the CPR must configure the corresponding `AxleCo
 When `profileChoice = 3` (Skip), the calibration match block is silently bypassed — `calibChoice` is never exercised for that disc, yielding 10 distinct paths for a single disc (1 + 3×3).
 
 No external repository is needed: the `tinybrake-integration` module is built locally and selected automatically by the `--brake` / `--brake-multivar` flags.
+
+## Case Study: HVAC-Building (transitive propagation)
+
+Derived from the hvacio example (IO automation and HVAC metamodels) plus a third domain, `building`
+(fire walls). One user interaction touches two metamodels transitively:
+
+1. Inserting an `io::FireDamper` triggers `io2hvac`, which asks for the damper position. The x input
+   becomes the symbolic variable `CreateAndInsertFireDamperRoutine:execute:fireDamperX_fd1` and is
+   checked against room and duct (`0 <= x <= room.length`, `duct.x <= x <= duct.x + duct.length`,
+   otherwise x = 0). The value is written to `hvac::Position.x`.
+2. The insertion of the `hvac::FireDamper` triggers `hvac2building` (change propagation mode
+   `TRANSITIVE_CYCLIC`). It reads `hvac::Position.x` and creates a `building::WallPenetration` if
+   `wall.x <= x <= wall.x + thickness`, otherwise a `building::ComplianceIssue`.
+
+Galette keeps the taint tag of the input through the hvac model, so the hop-2 comparisons are recorded
+on the same symbolic variable. Scenario: room length 1000, duct x in [100, 700], wall x in [400, 420].
+
+| Path | x | hop 1 (hvac) | hop 2 (building) |
+|---|---|---|---|
+| 1 | x < 0 | invalid, x = 0 | ComplianceIssue (no constraint, x concrete) |
+| 2 | x > 1000 | invalid, x = 0 | ComplianceIssue |
+| 3 | 0 <= x < 100 | invalid, x = 0 | ComplianceIssue |
+| 4 | 700 < x <= 1000 | invalid, x = 0 | ComplianceIssue |
+| 5 | 100 <= x < 400 | valid | ComplianceIssue |
+| 6 | 400 <= x <= 420 | valid | WallPenetration |
+| 7 | 420 < x <= 700 | valid | ComplianceIssue |
+
+`exploreMultipleIntegers` negates only the last branch per variable and finds 4 of these paths;
+`exploreAllBranches` negates every branch of each path prefix (generational search) and finds all 7.
+
+The reactions are kept as `consistency/src/main/reactions/*.reactions` for reference; the build uses the
+generated Java in `consistency/src/main/java`, where `CreateAndInsertFireDamperRoutine` and
+`ClassifyFireDamperRoutine` carry the hand-added symbolic hooks (`SymbolicHooks`, reflection-based).
 
 ## Troubleshooting
 

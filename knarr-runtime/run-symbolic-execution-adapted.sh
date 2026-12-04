@@ -17,6 +17,7 @@
 #   ./run-symbolic-execution.sh --multivar    # Multi-variable mode (25 paths, full Vitruvius)
 #   ./run-symbolic-execution.sh --brake       # TinyBrake single-disc (2 vars: profile+calib)
 #   ./run-symbolic-execution.sh --brake-multivar  # TinyBrake two-disc (4 vars)
+#   ./run-symbolic-execution.sh --hvac        # io -> hvac -> building, one input across two hops (7 paths)
 #   ./run-symbolic-execution.sh --force-rebuild  # Force rebuild of Amalthea-acset even if sources unchanged
 #
 # ============================================================================
@@ -44,6 +45,7 @@ USE_EXTERNAL=false
 USE_MULTIVAR=false
 USE_BRAKE=false
 USE_BRAKE_MULTIVAR=false
+USE_HVAC=false
 FORCE_REBUILD=false
 EXTERNAL_PATH="/c/Users/10239/Amathea-acset"  # <-- MODIFY THIS for your PC
 INTERACTIVE_MODE=true
@@ -125,6 +127,11 @@ while [[ $# -gt 0 ]]; do
             INTERACTIVE_MODE=false
             shift
             ;;
+        --hvac)
+            USE_HVAC=true
+            INTERACTIVE_MODE=false
+            shift
+            ;;
         --force-rebuild|-f)
             FORCE_REBUILD=true
             shift
@@ -135,7 +142,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [--internal|--external|--multivar|--brake|--brake-multivar] [--external-path PATH] [--force-rebuild]"
+            echo "Usage: $0 [--internal|--external|--multivar|--brake|--brake-multivar|--hvac] [--external-path PATH] [--force-rebuild]"
             exit 1
             ;;
     esac
@@ -175,7 +182,12 @@ if [ "$INTERACTIVE_MODE" = true ]; then
     echo "     - Explores: 81 paths (3^4: 3 profiles x 3 calibs per disc, 2 discs; skip excluded by initial [0,0,0,0])"
     echo "     - Uses tinybrake-integration module (no external repo needed)"
     echo ""
-    read -p "Enter your choice (1-5): " choice
+    echo "  6) HVAC MODE (io -> hvac -> building, 1 symbolic variable across two consistency steps)"
+    echo "     - Output: io/hvac/building XMI models"
+    echo "     - Explores: 7 paths (fire damper x checked by io2hvac and, transitively, hvac2building)"
+    echo "     - Uses hvac-building-integration module (no external repo needed)"
+    echo ""
+    read -p "Enter your choice (1-6): " choice
     echo ""
 
     case $choice in
@@ -206,6 +218,10 @@ if [ "$INTERACTIVE_MODE" = true ]; then
             USE_BRAKE=true
             USE_BRAKE_MULTIVAR=true
             echo "Selected: BRAKE MULTI-VARIABLE MODE (two discs, 4 variables)"
+            ;;
+        6)
+            USE_HVAC=true
+            echo "Selected: HVAC MODE (io -> hvac -> building)"
             ;;
         *)
             echo "Invalid choice. Defaulting to INTERNAL MODE."
@@ -258,7 +274,45 @@ check_sources_changed() {
     fi
 }
 
-if [ "$USE_BRAKE" = true ]; then
+if [ "$USE_HVAC" = true ]; then
+    echo "Mode: HVAC (switching to hvac-building-integration)"
+    echo ""
+
+    # Find Python (also the Windows py launcher: python.exe may be the Microsoft Store alias)
+    PYTHON_CMD=""
+    if command -v python3 &> /dev/null && python3 --version &> /dev/null; then
+        PYTHON_CMD="python3"
+    elif command -v python &> /dev/null && python --version &> /dev/null; then
+        PYTHON_CMD="python"
+    elif command -v py &> /dev/null && py -3 --version &> /dev/null; then
+        PYTHON_CMD="py -3"
+    else
+        echo "ERROR: Python not found. Cannot switch dependencies."
+        exit 1
+    fi
+
+    # Clean Maven cache for hvac-building-integration to avoid stale JARs
+    rm -rf "$HOME/.m2/repository/edu/neu/ccs/prl/galette/hvac-building-integration-consistency/1.0.0-SNAPSHOT/" 2>/dev/null || true
+    rm -rf "$HOME/.m2/repository/edu/neu/ccs/prl/galette/hvac-building-integration-vsum/1.0.0-SNAPSHOT/" 2>/dev/null || true
+
+    echo "[1/4] Switching pom.xml to hvac dependency..."
+    $PYTHON_CMD switch-dependency.py hvac pom.xml
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Failed to switch to hvac dependency"
+        exit 1
+    fi
+    echo ""
+
+    # Always build: the Maven cache entries were just removed
+    HVAC_DIR="$(dirname "$SCRIPT_DIR")/hvac-building-integration"
+    echo "[2/4] Building hvac-building-integration..."
+    (cd "$HVAC_DIR" && mvn clean install -DskipTests -Dcheckstyle.skip=true)
+    echo "      Done."
+    echo ""
+
+    STEP_OFFSET=2
+
+elif [ "$USE_BRAKE" = true ]; then
     echo "Mode: BRAKE (switching to tinybrake-integration)"
     echo ""
 
@@ -445,7 +499,10 @@ echo "[$STEP2/$TOTAL_STEPS] Running symbolic execution..."
 echo "      With semi-automatic constraint collection in reaction"
 
 # Determine which main class to use
-if [ "$USE_BRAKE" = true ] && [ "$USE_BRAKE_MULTIVAR" = true ]; then
+if [ "$USE_HVAC" = true ]; then
+    MAIN_CLASS="edu.neu.ccs.prl.galette.vitruvius.AutomaticHvacPathExploration"
+    echo "      Main class: AutomaticHvacPathExploration (io -> hvac -> building)"
+elif [ "$USE_BRAKE" = true ] && [ "$USE_BRAKE_MULTIVAR" = true ]; then
     MAIN_CLASS="edu.neu.ccs.prl.galette.vitruvius.AutomaticBrakeMultiVarPathExploration"
     echo "      Main class: AutomaticBrakeMultiVarPathExploration (brake two-disc)"
 elif [ "$USE_BRAKE" = true ]; then
@@ -523,7 +580,9 @@ if [ -f "pom.xml.bak" ]; then
     echo "      Done."
 fi
 
-if [ "$USE_BRAKE" = true ]; then
+if [ "$USE_HVAC" = true ]; then
+    EXPECTED_JSON="execution_paths_hvac.json"
+elif [ "$USE_BRAKE" = true ]; then
     EXPECTED_JSON="execution_paths_brake_multivar.json"
     [ "$USE_BRAKE_MULTIVAR" != true ] && EXPECTED_JSON="execution_paths_brake.json"
 elif [ "$USE_MULTIVAR" = true ]; then
@@ -545,7 +604,12 @@ echo "==========================================================================
 echo "Completed."
 echo "================================================================================"
 echo ""
-if [ "$USE_BRAKE" = true ] && [ "$USE_BRAKE_MULTIVAR" = true ]; then
+if [ "$USE_HVAC" = true ]; then
+    echo "Generated files:"
+    echo "  - execution_paths_hvac.json            (Path exploration results)"
+    echo "  - galette-output-hvac-*/               (Model outputs per path)"
+    echo ""
+elif [ "$USE_BRAKE" = true ] && [ "$USE_BRAKE_MULTIVAR" = true ]; then
     echo "Generated files:"
     echo "  - execution_paths_brake_multivar.json  (Path exploration results)"
     echo "  - galette-output-brake-multivar-*/     (Model outputs per path combination)"
