@@ -531,6 +531,119 @@ public class PathExplorer {
     }
 
     /**
+     * Generational search over ALL branch constraints of each explored path.
+     *
+     * <p>{@link #exploreMultipleIntegers} negates only the last branch per variable, which covers a single
+     * if-else ladder. When one variable passes several independent conditions (e.g. a user input checked
+     * in one consistency step and again, transitively, in the next), earlier branches must be negated too.
+     * For a path with branch constraints c1..cn this method solves {@code domain AND c1..c(i-1) AND NOT ci}
+     * for every i and queues each new solution; paths are deduplicated by their branch constraints.
+     *
+     * @param initialValues initial concrete value per variable (passed to the executor as var_0, var_1, ...)
+     * @param executor executes one path and returns the collected path condition
+     * @return explored paths in execution order
+     */
+    public List<PathRecord> exploreAllBranches(List<Integer> initialValues, MultiVarPathExecutor executor) {
+        exploredPaths.clear();
+        exploredConstraintSignatures.clear();
+        varNameToIndex.clear();
+
+        List<Expression> domains = new ArrayList<>();
+        Set<String> domainSignatures = new HashSet<>();
+        Set<String> queuedPrefixes = new HashSet<>();
+        Set<List<Integer>> queuedInputs = new HashSet<>();
+        Deque<List<Integer>> worklist = new ArrayDeque<>();
+        worklist.add(new ArrayList<>(initialValues));
+        queuedInputs.add(new ArrayList<>(initialValues));
+
+        int iteration = 0;
+        while (!worklist.isEmpty() && iteration < MAX_ITERATIONS) {
+            List<Integer> current = worklist.poll();
+            PathUtils.resetPC();
+
+            Map<String, Object> inputsForExecution = new HashMap<>();
+            for (int i = 0; i < current.size(); i++) {
+                inputsForExecution.put("var_" + i, current.get(i));
+            }
+            long startTime = System.currentTimeMillis();
+            PathConditionWrapper pc = executor.execute(inputsForExecution);
+            long endTime = System.currentTimeMillis();
+
+            List<Expression> constraints = (pc == null) ? new ArrayList<>() : pc.getConstraints();
+            updateVarNameToIndex(constraints);
+
+            // Domain constraints are only recorded when a symbolic variable is first created
+            List<Expression> branches = new ArrayList<>();
+            for (Expression c : constraints) {
+                if (isDomainConstraint(c)) {
+                    if (domainSignatures.add(c.toString())) {
+                        domains.add(c);
+                    }
+                } else {
+                    branches.add(c);
+                }
+            }
+
+            Map<String, Object> inputs = new HashMap<>();
+            for (Map.Entry<String, Integer> entry : varNameToIndex.entrySet()) {
+                if (entry.getValue() < current.size()) {
+                    inputs.put(entry.getKey(), current.get(entry.getValue()));
+                }
+            }
+
+            if (!exploredConstraintSignatures.add(buildConstraintSignature(branches))) {
+                if (DEBUG) System.out.println("[PathExplorer:exploreAllBranches] Duplicate path for " + inputs);
+                iteration++;
+                continue;
+            }
+            exploredPaths.add(new PathRecord(iteration, inputs, constraints, endTime - startTime));
+            if (DEBUG) System.out.println("[PathExplorer:exploreAllBranches] Path " + iteration + ": " + branches);
+
+            // Expand: negate each branch after its (unchanged) prefix
+            for (int i = 0; i < branches.size(); i++) {
+                List<Expression> prefix = new ArrayList<>(branches.subList(0, i));
+                prefix.add(ConstraintSolver.negateConstraint(branches.get(i)));
+                if (!queuedPrefixes.add(buildConstraintSignature(prefix))) {
+                    continue;
+                }
+
+                Expression combined = null;
+                for (Expression e : domains) {
+                    combined = (combined == null) ? e : new BinaryOperation(Operator.AND, combined, e);
+                }
+                for (Expression e : prefix) {
+                    combined = (combined == null) ? e : new BinaryOperation(Operator.AND, combined, e);
+                }
+
+                InputSolution solution = Z3ConstraintSolver.solveConstraintWithZ3(combined);
+                if (solution == null || !solution.isSatisfiable()) {
+                    if (DEBUG) System.out.println("[PathExplorer:exploreAllBranches] UNSAT: " + combined);
+                    continue;
+                }
+                List<Integer> next = new ArrayList<>(current);
+                for (String key : solution.getLabels()) {
+                    Object value = solution.getValue(key);
+                    Integer idx = varNameToIndex.get(key);
+                    if (idx != null && idx < next.size() && value instanceof Number) {
+                        next.set(idx, ((Number) value).intValue());
+                    }
+                }
+                if (!queuedInputs.add(next)) {
+                    continue; // same concrete input already executed or queued (execution is deterministic)
+                }
+                if (DEBUG) System.out.println("[PathExplorer:exploreAllBranches] Queued " + next + " for " + prefix);
+                worklist.add(next);
+            }
+            iteration++;
+        }
+
+        if (iteration >= MAX_ITERATIONS) {
+            System.out.println("[PathExplorer:exploreAllBranches] Reached max iterations: " + MAX_ITERATIONS);
+        }
+        return new ArrayList<>(exploredPaths);
+    }
+
+    /**
      * Generate the next input list for if-based multi-variable exploration.
      *
      * <p>Separates domain constraints (top-level AND-expressions) from branch constraints

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="hvac" nsURI="http://vitruv.tools/methodologisttemplate/hvac" nsPrefix="hvac">
+
+  <!-- Value Types -->
+  <eClassifiers xsi:type="ecore:EClass" name="Position">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="x" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="y" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="z" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+  </eClassifiers>
+
+  <eClassifiers xsi:type="ecore:EClass" name="Size">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="width" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="height" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="length" lowerBound="0"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+  </eClassifiers>
+
+
+  <!-- Root container: AirSystem -->
+  <eClassifiers xsi:type="ecore:EClass" name="AirSystem">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="rooms"
+        upperBound="-1" containment="true" eType="#//Room"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="ducts"
+        upperBound="-1" containment="true" eType="#//Duct"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="components"
+        upperBound="-1" containment="true" eType="#//HVACComponent"/>
+  </eClassifiers>
+
+  <!-- Room: physical space -->
+  <eClassifiers xsi:type="ecore:EClass" name="Room">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="size"
+        containment="true" lowerBound="1" eType="#//Size"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="ducts"
+        upperBound="-1" eType="#//Duct" eOpposite="#//Duct/locatedIn"/>
+  </eClassifiers>
+
+  <!-- Duct: infrastructure, NOT a component -->
+  <eClassifiers xsi:type="ecore:EClass" name="Duct">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="position"
+        containment="true" lowerBound="1" eType="#//Position"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="size"
+        lowerBound="1" containment="true" eType="#//Size"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="locatedIn"
+        lowerBound="1" eType="#//Room" eOpposite="#//Room/ducts"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="fireDampers"
+        upperBound="-1" eType="#//FireDamper" eOpposite="#//FireDamper/installedIn"/>
+  </eClassifiers>
+
+  <!-- Abstract base for active components/devices -->
+  <eClassifiers xsi:type="ecore:EClass" name="HVACComponent" abstract="true">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="position"
+        containment="true" lowerBound="1" eType="#//Position"/>
+  </eClassifiers>
+
+  <!-- FireDamper: installed IN Duct -->
+  <eClassifiers xsi:type="ecore:EClass" name="FireDamper" eSuperTypes="#//HVACComponent">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="installedIn"
+        lowerBound="1" eType="#//Duct" eOpposite="#//Duct/fireDampers"/>
+  </eClassifiers>
+
+  <!-- Fan -->
+  <eClassifiers xsi:type="ecore:EClass" name="Fan" eSuperTypes="#//HVACComponent">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="flowRate"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="power"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+  </eClassifiers>
+
+  <!-- Sensor -->
+  <eClassifiers xsi:type="ecore:EClass" name="Sensor" eSuperTypes="#//HVACComponent">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="sensorType"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="unit"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+  </eClassifiers>
+
+  <!-- Actuator -->
+  <eClassifiers xsi:type="ecore:EClass" name="Actuator" eSuperTypes="#//HVACComponent">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="actuatorType"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+  </eClassifiers>
+
+</ecore:EPackage>

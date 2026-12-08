@@ -110,6 +110,11 @@ CocoPath/
 │   ├── consistency/src/main/reactions/           # CPRs for brake-to-control mapping
 │   └── vsum/                                     # VSUM configuration and test entry points
 │
+├── hvac-building-integration/                    # io -> hvac -> ducts case study (transitive)
+│   ├── model/                                    # io, hvac, ducts metamodels
+│   ├── consistency/                              # io2hvac + hvac2ducts CPRs (generated Java, symbolic hooks)
+│   └── vsum/                                     # VSUM scenario (Test.insertFireDamper)
+│
 └── README.md                                      # This file
 ```
 
@@ -164,6 +169,7 @@ cd knarr-runtime
 ./run-symbolic-execution-adapted.sh --multivar        # Multi-variable AMALTHEA exploration (25 paths)
 ./run-symbolic-execution-adapted.sh --brake           # BrakeDisc-ControlSystem, single disc (10 paths)
 ./run-symbolic-execution-adapted.sh --brake-multivar  # BrakeDisc-ControlSystem, two discs 
+./run-symbolic-execution-adapted.sh --hvac           # io -> hvac -> ducts, input x across two CPRs (3 scenarios x 15 paths)
 ```
 
 **Windows:**
@@ -182,6 +188,7 @@ run-symbolic-execution-adapted.bat brake-multivar
 .\run-symbolic-execution-adapted.ps1 -MultiVar
 .\run-symbolic-execution-adapted.ps1 -Brake
 .\run-symbolic-execution-adapted.ps1 -BrakeMultiVar
+.\run-symbolic-execution-adapted.ps1 -Hvac
 ```
 
 ### Execution Modes
@@ -204,6 +211,13 @@ run-symbolic-execution-adapted.bat brake-multivar
 #### Brake Two-Disc (`--brake-multivar`)
 - Explores insertion of two `BrakeDisc` instances simultaneously (4 symbolic variables)
 - Output: `execution_paths_brake_multivar.json` and models in `galette-output-brake-multivar-{p1}_{c1}_{p2}_{c2}/`
+
+#### HVAC-Ducts (`--hvac` / `-Hvac`)
+- Symbolic input fire damper x, constrained by two CPRs that write to two different metamodels;
+  a second input (duct choice) is asked only if no duct runs at x
+- Runs one exploration per duct network scenario (3 scenarios x 15 paths), with `PathExplorer.exploreAllBranches`
+- Output: `execution_paths_hvac.json` (all scenarios, `scenario` = index), `execution_paths_hvac_{scenario}.json`
+  and models in `galette-output-hvac-{scenario}-{x}_{choice}/`
 
 ### Expected Output
 
@@ -289,6 +303,64 @@ When a `BrakeDisc` is inserted, the CPR must configure the corresponding `AxleCo
 When `profileChoice = 3` (Skip), the calibration match block is silently bypassed — `calibChoice` is never exercised for that disc, yielding 10 distinct paths for a single disc (1 + 3×3).
 
 No external repository is needed: the `tinybrake-integration` module is built locally and selected automatically by the `--brake` / `--brake-multivar` flags.
+
+## Case Study: HVAC-Ducts (transitive propagation)
+
+Detailed description (motivation, scenarios, all paths): [hvac-building-integration/README.md](hvac-building-integration/README.md).
+
+Derived from the hvacio example (IO automation and HVAC metamodels) plus a third domain, `ducts`: the
+installation view of the duct network with rooms, fire walls, duct segments and damper placements.
+One user interaction touches two metamodels transitively:
+
+1. Inserting an `io::FireDamper` triggers `io2hvac`, which asks for the damper position. The x input
+   becomes the symbolic variable `CreateAndInsertFireDamperRoutine:execute:fireDamperX_fd1` and is
+   checked against room and duct (`0 <= x <= room.length`, `duct.x <= x <= duct.x + duct.length`,
+   otherwise x = 0). The value is written to `hvac::Position.x`.
+2. The insertion of the `hvac::FireDamper` triggers `hvac2ducts` (change propagation mode
+   `TRANSITIVE_CYCLIC`). It reads `hvac::Position.x` and places the damper by these rules:
+   - the damper must sit at a fire wall;
+   - the duct segment there must not be a smoke extraction duct (needs a smoke control damper);
+   - at most one damper per segment and fire wall;
+   - if no segment runs at x, `hvac2ducts` asks a second question (symbolic variable
+     `PlaceFireDamperRoutine:updateModels:ductChoice_fd1`): 0 extends the nearest compatible segment
+     (merge), 1 lays a new segment from the room border through the wall to an outlet, other values
+     are invalid.
+
+   A valid placement creates a `ducts::DamperPlacement`; a violation creates a `ducts::ComplianceIssue`.
+
+Galette keeps the taint tag of the input through the hvac model, so the hop-2 comparisons are recorded
+on the same symbolic variable.
+
+Duct kind, occupancy and layout are not symbolic. Instead, `Test.SCENARIOS` defines three duct networks,
+and the exploration runs once per scenario (symbolic state reset in between). The hvac model is the same
+in all of them: room length 1000, hvac duct x in [100, 700]. Walls are 20 thick; rooms lie between them.
+
+| Scenario | Fire walls (x) | S1 | S2 |
+|---|---|---|---|
+| baseline | 200, 300, 450, 600 | supply air [100, 380], damper at W1 | smoke extraction [520, 700] |
+| smoke-first | 200, 300, 450, 600 | smoke extraction [100, 380] | supply air [520, 700] |
+| tight | 200, 300, 450, 490 | exhaust air [100, 340], damper at W2 | exhaust air [480, 700] |
+
+In every scenario W3 lies outside all segments, so the branch structure, and thus the 15 paths, is the
+same; only the outcomes differ:
+
+| Paths | x | choice | baseline | smoke-first | tight |
+|---|---|---|---|---|---|
+| 1–4 | x < 0, x > 1000, 0 <= x < 100, 700 < x <= 1000 | – | not at a fire wall (hop 1 invalid, x = 0) | same | same |
+| 5 gaps | x between walls or outside W1–W4 | – | not at a fire wall | same | same |
+| W1 | [200, 220] | – | S1 already has a damper | smoke extraction duct | placed in S1 |
+| W2 | [300, 320] | – | placed in S1 | smoke extraction duct | S1 already has a damper |
+| W3 | [450, 470] | 0 | placed in new segment merged with S1 | no compatible duct to merge with | no compatible duct to merge with (gap 110) |
+| W3 | [450, 470] | 1 | placed in new segment from room border | placed in new segment from room border | room too short for an outlet |
+| W3 | [450, 470] | other | invalid choice | invalid choice | invalid choice |
+| W4 | baseline, smoke-first [600, 620]; tight [490, 510] | – | smoke extraction duct | placed in S2 | placed in S2 |
+
+`exploreAllBranches` negates every branch of each path prefix (generational search) and finds all 15
+paths per scenario; the choice variable is added to the input vector once it first appears.
+
+The reactions are kept as `consistency/src/main/reactions/*.reactions` for reference; the build uses the
+generated Java in `consistency/src/main/java`, where `CreateAndInsertFireDamperRoutine` and
+`PlaceFireDamperRoutine` carry the hand-added symbolic hooks (`SymbolicHooks`, reflection-based).
 
 ## Troubleshooting
 

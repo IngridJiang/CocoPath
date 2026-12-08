@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="ducts" nsURI="http://vitruv.tools/methodologisttemplate/ducts" nsPrefix="ducts">
+
+  <!-- Root container: installation view of the duct network along the x-axis of the building -->
+  <eClassifiers xsi:type="ecore:EClass" name="DuctNetwork">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="rooms"
+        upperBound="-1" containment="true" eType="#//Room"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="fireWalls"
+        upperBound="-1" containment="true" eType="#//FireWall"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="segments"
+        upperBound="-1" containment="true" eType="#//DuctSegment"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="issues"
+        upperBound="-1" containment="true" eType="#//ComplianceIssue"/>
+  </eClassifiers>
+
+  <!-- Room: interval [startX, endX]; new ducts may start at a room border -->
+  <eClassifiers xsi:type="ecore:EClass" name="Room">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="startX" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="endX" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+  </eClassifiers>
+
+  <!-- FireWall: interval [positionX, positionX + thickness]; a duct crossing it needs a damper -->
+  <eClassifiers xsi:type="ecore:EClass" name="FireWall">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="positionX" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="thickness" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+  </eClassifiers>
+
+  <!-- DuctKind: fire dampers fit supply and exhaust air ducts, not smoke extraction ducts -->
+  <eClassifiers xsi:type="ecore:EEnum" name="DuctKind">
+    <eLiterals name="SUPPLY_AIR"/>
+    <eLiterals name="EXHAUST_AIR" value="1"/>
+    <eLiterals name="SMOKE_EXTRACTION" value="2"/>
+  </eClassifiers>
+
+  <!-- DuctSegment: straight duct section [startX, endX], possibly connected to other segments -->
+  <eClassifiers xsi:type="ecore:EClass" name="DuctSegment">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="kind" lowerBound="1"
+        eType="#//DuctKind"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="startX" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="endX" lowerBound="1"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="connectedTo"
+        upperBound="-1" eType="#//DuctSegment"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="dampers"
+        upperBound="-1" containment="true" eType="#//DamperPlacement"/>
+  </eClassifiers>
+
+  <!-- DamperPlacement: damper where a segment crosses a fire wall (at most one per segment and wall) -->
+  <eClassifiers xsi:type="ecore:EClass" name="DamperPlacement">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="hvacElementId"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="x"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="wall"
+        lowerBound="1" eType="#//FireWall"/>
+  </eClassifiers>
+
+  <!-- ComplianceIssue: damper that violates a placement rule -->
+  <eClassifiers xsi:type="ecore:EClass" name="ComplianceIssue">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="elementId"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="message"
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+  </eClassifiers>
+
+</ecore:EPackage>

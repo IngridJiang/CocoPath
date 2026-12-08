@@ -15,6 +15,7 @@
 #   .\run-symbolic-execution-adapted.ps1 -MultiVar          # Multi-variable mode (25 paths, full Vitruvius)
 #   .\run-symbolic-execution-adapted.ps1 -Brake             # TinyBrake single-disc (2 vars)
 #   .\run-symbolic-execution-adapted.ps1 -BrakeMultiVar     # TinyBrake two-disc (4 vars)
+#   .\run-symbolic-execution-adapted.ps1 -Hvac              # io -> hvac -> ducts, input x across two hops (3 scenarios x 15 paths)
 #   .\run-symbolic-execution-adapted.ps1 -ForceRebuild      # Force rebuild even if sources unchanged
 #
 # Or specify custom path:
@@ -34,6 +35,7 @@ param(
     [switch]$MultiVar = $false,
     [switch]$Brake = $false,
     [switch]$BrakeMultiVar = $false,
+    [switch]$Hvac = $false,
     [switch]$ForceRebuild = $false,
     [string]$ExternalPath = "C:\Users\10239\Amathea-acset",  # <-- MODIFY THIS for your PC
     [string]$JavaHomeOverride = ""  # <-- Set to Java 17 path if needed, e.g. "C:\Program Files\Eclipse Adoptium\jdk-17.0.x-hotspot"
@@ -83,7 +85,7 @@ if (-not [string]::IsNullOrEmpty($JavaHomeOverride) -and (Test-Path "$JavaHomeOv
     Write-Host ""
 }
 
-$INTERACTIVE_MODE = (-not $UseExternal) -and (-not $Internal) -and (-not $MultiVar) -and (-not $Brake) -and (-not $BrakeMultiVar)
+$INTERACTIVE_MODE = (-not $UseExternal) -and (-not $Internal) -and (-not $MultiVar) -and (-not $Brake) -and (-not $BrakeMultiVar) -and (-not $Hvac)
 
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "CocoPath" -ForegroundColor Cyan
@@ -119,7 +121,12 @@ if ($INTERACTIVE_MODE) {
     Write-Host "     - Explores: 81 paths (3^4: 3 profiles x 3 calibs per disc, 2 discs; skip excluded by initial [0,0,0,0])" -ForegroundColor Gray
     Write-Host "     - Uses tinybrake-integration module (no external repo needed)" -ForegroundColor Gray
     Write-Host ""
-    $choice = Read-Host "Enter your choice (1-5)"
+    Write-Host "  6) HVAC MODE (io -> hvac -> ducts, fire damper x across two consistency steps + duct choice)" -ForegroundColor Cyan
+    Write-Host "     - Output: io/hvac/ducts XMI models" -ForegroundColor Gray
+    Write-Host "     - Explores: 3 duct scenarios x 15 paths (fire damper x checked by io2hvac and, transitively, hvac2ducts)" -ForegroundColor Gray
+    Write-Host "     - Uses hvac-building-integration module (no external repo needed)" -ForegroundColor Gray
+    Write-Host ""
+    $choice = Read-Host "Enter your choice (1-6)"
     Write-Host ""
 
     switch ($choice) {
@@ -150,6 +157,10 @@ if ($INTERACTIVE_MODE) {
             $Brake = $true
             $BrakeMultiVar = $true
             Write-Host "Selected: BRAKE MULTI-VARIABLE MODE (two discs, 4 variables)" -ForegroundColor Cyan
+        }
+        "6" {
+            $Hvac = $true
+            Write-Host "Selected: HVAC MODE (io -> hvac -> ducts)" -ForegroundColor Cyan
         }
         default {
             Write-Host "Invalid choice. Defaulting to INTERNAL MODE." -ForegroundColor Yellow
@@ -187,7 +198,51 @@ function Test-SourcesChanged {
     return $newestSource -gt $targetTime
 }
 
-if ($Brake) {
+if ($Hvac) {
+    Write-Host "Mode: HVAC (switching to hvac-building-integration)" -ForegroundColor Cyan
+    Write-Host ""
+
+    # Find Python (the py launcher first: python.exe may be the Microsoft Store alias)
+    $pythonCmd = $null
+    $pythonArgs = @()
+    if (Get-Command py -ErrorAction SilentlyContinue) { $pythonCmd = "py"; $pythonArgs = @("-3") }
+    elseif (Get-Command python3 -ErrorAction SilentlyContinue) { $pythonCmd = "python3" }
+    elseif (Get-Command python -ErrorAction SilentlyContinue) { $pythonCmd = "python" }
+    else {
+        Write-Host "ERROR: Python not found. Cannot switch dependencies." -ForegroundColor Red
+        exit 1
+    }
+
+    # Clean Maven cache for hvac-building-integration to avoid stale JARs
+    Write-Host "      Cleaning Maven repository cache..." -ForegroundColor Gray
+    Remove-Item "$env:USERPROFILE\.m2\repository\edu\neu\ccs\prl\galette\hvac-building-integration-consistency\1.0.0-SNAPSHOT" -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item "$env:USERPROFILE\.m2\repository\edu\neu\ccs\prl\galette\hvac-building-integration-vsum\1.0.0-SNAPSHOT" -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host ""
+
+    Write-Host "[1/4] Switching pom.xml to hvac dependency..." -ForegroundColor Yellow
+    & $pythonCmd @pythonArgs switch-dependency.py hvac pom.xml
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: Failed to switch to hvac dependency" -ForegroundColor Red
+        exit 1
+    }
+    Write-Host ""
+
+    # Always build: the Maven cache entries were just removed
+    $hvacDir = Join-Path (Split-Path $scriptDir -Parent) "hvac-building-integration"
+    Write-Host "[2/4] Building hvac-building-integration..." -ForegroundColor Yellow
+    Push-Location $hvacDir
+    mvn clean install -DskipTests -Dcheckstyle.skip=true
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: Failed to build hvac-building-integration" -ForegroundColor Red
+        Pop-Location; exit 1
+    }
+    Pop-Location
+    Write-Host "      Done." -ForegroundColor Green
+    Write-Host ""
+
+    $stepOffset = 2
+
+} elseif ($Brake) {
     Write-Host "Mode: BRAKE (switching to tinybrake-integration)" -ForegroundColor Cyan
     Write-Host ""
 
@@ -415,7 +470,10 @@ Write-Host "[$step2/$totalSteps] Running symbolic execution..." -ForegroundColor
 Write-Host "      With semi-automatic constraint collection in reaction" -ForegroundColor Gray
 
 # Determine which main class to use
-if ($Brake -and $BrakeMultiVar) {
+if ($Hvac) {
+    $mainClass = "edu.neu.ccs.prl.galette.vitruvius.AutomaticHvacPathExploration"
+    Write-Host "      Main class: AutomaticHvacPathExploration (io -> hvac -> ducts)" -ForegroundColor Gray
+} elseif ($Brake -and $BrakeMultiVar) {
     $mainClass = "edu.neu.ccs.prl.galette.vitruvius.AutomaticBrakeMultiVarPathExploration"
     Write-Host "      Main class: AutomaticBrakeMultiVarPathExploration (brake two-disc)" -ForegroundColor Gray
 } elseif ($Brake) {
@@ -492,7 +550,8 @@ if (Test-Path "pom.xml.bak") {
     Write-Host "      Done." -ForegroundColor Green
 }
 
-$expectedJson = if ($Brake -and $BrakeMultiVar) { "execution_paths_brake_multivar.json" }
+$expectedJson = if ($Hvac) { "execution_paths_hvac.json" }
+               elseif ($Brake -and $BrakeMultiVar) { "execution_paths_brake_multivar.json" }
                elseif ($Brake) { "execution_paths_brake.json" }
                elseif ($MultiVar) { "execution_paths_multivar.json" }
                else { "execution_paths_automatic.json" }
@@ -510,7 +569,12 @@ Write-Host "====================================================================
 Write-Host "Completed." -ForegroundColor Green
 Write-Host "================================================================================" -ForegroundColor Green
 Write-Host ""
-if ($Brake -and $BrakeMultiVar) {
+if ($Hvac) {
+    Write-Host "Generated files:" -ForegroundColor Cyan
+    Write-Host "  - execution_paths_hvac.json            (Path exploration results, all scenarios)" -ForegroundColor White
+    Write-Host "  - galette-output-hvac-<scenario>-*/    (Model outputs per path)" -ForegroundColor White
+    Write-Host ""
+} elseif ($Brake -and $BrakeMultiVar) {
     Write-Host "Generated files:" -ForegroundColor Cyan
     Write-Host "  - execution_paths_brake_multivar.json  (Path exploration results)" -ForegroundColor White
     Write-Host "  - galette-output-brake-multivar-*/     (Model outputs per path combination)" -ForegroundColor White
