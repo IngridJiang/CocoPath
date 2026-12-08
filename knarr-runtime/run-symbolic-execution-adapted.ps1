@@ -15,7 +15,7 @@
 #   .\run-symbolic-execution-adapted.ps1 -MultiVar          # Multi-variable mode (25 paths, full Vitruvius)
 #   .\run-symbolic-execution-adapted.ps1 -Brake             # TinyBrake single-disc (2 vars)
 #   .\run-symbolic-execution-adapted.ps1 -BrakeMultiVar     # TinyBrake two-disc (4 vars)
-#   .\run-symbolic-execution-adapted.ps1 -Hvac              # io -> hvac -> building, one input across two hops (7 paths)
+#   .\run-symbolic-execution-adapted.ps1 -Hvac              # io -> hvac -> ducts, input x across two hops (15 paths)
 #   .\run-symbolic-execution-adapted.ps1 -ForceRebuild      # Force rebuild even if sources unchanged
 #
 # Or specify custom path:
@@ -121,9 +121,9 @@ if ($INTERACTIVE_MODE) {
     Write-Host "     - Explores: 81 paths (3^4: 3 profiles x 3 calibs per disc, 2 discs; skip excluded by initial [0,0,0,0])" -ForegroundColor Gray
     Write-Host "     - Uses tinybrake-integration module (no external repo needed)" -ForegroundColor Gray
     Write-Host ""
-    Write-Host "  6) HVAC MODE (io -> hvac -> building, 1 symbolic variable across two consistency steps)" -ForegroundColor Cyan
-    Write-Host "     - Output: io/hvac/building XMI models" -ForegroundColor Gray
-    Write-Host "     - Explores: 7 paths (fire damper x checked by io2hvac and, transitively, hvac2building)" -ForegroundColor Gray
+    Write-Host "  6) HVAC MODE (io -> hvac -> ducts, fire damper x across two consistency steps + duct choice)" -ForegroundColor Cyan
+    Write-Host "     - Output: io/hvac/ducts XMI models" -ForegroundColor Gray
+    Write-Host "     - Explores: 15 paths (fire damper x checked by io2hvac and, transitively, hvac2ducts)" -ForegroundColor Gray
     Write-Host "     - Uses hvac-building-integration module (no external repo needed)" -ForegroundColor Gray
     Write-Host ""
     $choice = Read-Host "Enter your choice (1-6)"
@@ -160,7 +160,7 @@ if ($INTERACTIVE_MODE) {
         }
         "6" {
             $Hvac = $true
-            Write-Host "Selected: HVAC MODE (io -> hvac -> building)" -ForegroundColor Cyan
+            Write-Host "Selected: HVAC MODE (io -> hvac -> ducts)" -ForegroundColor Cyan
         }
         default {
             Write-Host "Invalid choice. Defaulting to INTERNAL MODE." -ForegroundColor Yellow
@@ -472,7 +472,7 @@ Write-Host "      With semi-automatic constraint collection in reaction" -Foregr
 # Determine which main class to use
 if ($Hvac) {
     $mainClass = "edu.neu.ccs.prl.galette.vitruvius.AutomaticHvacPathExploration"
-    Write-Host "      Main class: AutomaticHvacPathExploration (io -> hvac -> building)" -ForegroundColor Gray
+    Write-Host "      Main class: AutomaticHvacPathExploration (io -> hvac -> ducts)" -ForegroundColor Gray
 } elseif ($Brake -and $BrakeMultiVar) {
     $mainClass = "edu.neu.ccs.prl.galette.vitruvius.AutomaticBrakeMultiVarPathExploration"
     Write-Host "      Main class: AutomaticBrakeMultiVarPathExploration (brake two-disc)" -ForegroundColor Gray

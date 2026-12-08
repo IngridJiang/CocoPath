@@ -3,7 +3,7 @@ package tools.vitruv.methodologisttemplate.consistency;
 import java.lang.reflect.Method;
 
 /**
- * Symbolic-execution hooks for the hand-edited reaction routines of the io -> hvac -> building case study.
+ * Symbolic-execution hooks for the hand-edited reaction routines of the io -> hvac -> ducts case study.
  *
  * <p>Knarr/Galette classes are called via reflection (same pattern as tinybrake-integration), so the
  * reactions also run without CocoPath on the classpath; then every hook degrades to concrete execution.

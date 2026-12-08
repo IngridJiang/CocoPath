@@ -12,7 +12,7 @@
 
     <artifactId>hvac-building-integration</artifactId>
     <name>HVAC-Building Integration with Vitruvius</name>
-    <description>io -> hvac -> building case study: one user input propagated transitively across three metamodels</description>
+    <description>io -> hvac -> ducts case study: user input propagated transitively across three metamodels</description>
     <packaging>pom</packaging>
 
     <modules>

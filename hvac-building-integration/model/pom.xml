@@ -12,7 +12,7 @@
 
     <artifactId>hvac-building-integration-model</artifactId>
     <name>HVAC-Building Metamodels</name>
-    <description>EMF metamodels for the io, hvac and building domains</description>
+    <description>EMF metamodels for the io, hvac and ducts domains</description>
     <packaging>jar</packaging>
 
     <dependencies>

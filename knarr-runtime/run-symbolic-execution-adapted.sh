@@ -17,7 +17,7 @@
 #   ./run-symbolic-execution.sh --multivar    # Multi-variable mode (25 paths, full Vitruvius)
 #   ./run-symbolic-execution.sh --brake       # TinyBrake single-disc (2 vars: profile+calib)
 #   ./run-symbolic-execution.sh --brake-multivar  # TinyBrake two-disc (4 vars)
-#   ./run-symbolic-execution.sh --hvac        # io -> hvac -> building, one input across two hops (7 paths)
+#   ./run-symbolic-execution.sh --hvac        # io -> hvac -> ducts, input x across two hops (15 paths)
 #   ./run-symbolic-execution.sh --force-rebuild  # Force rebuild of Amalthea-acset even if sources unchanged
 #
 # ============================================================================
@@ -182,9 +182,9 @@ if [ "$INTERACTIVE_MODE" = true ]; then
     echo "     - Explores: 81 paths (3^4: 3 profiles x 3 calibs per disc, 2 discs; skip excluded by initial [0,0,0,0])"
     echo "     - Uses tinybrake-integration module (no external repo needed)"
     echo ""
-    echo "  6) HVAC MODE (io -> hvac -> building, 1 symbolic variable across two consistency steps)"
-    echo "     - Output: io/hvac/building XMI models"
-    echo "     - Explores: 7 paths (fire damper x checked by io2hvac and, transitively, hvac2building)"
+    echo "  6) HVAC MODE (io -> hvac -> ducts, fire damper x across two consistency steps + duct choice)"
+    echo "     - Output: io/hvac/ducts XMI models"
+    echo "     - Explores: 15 paths (fire damper x checked by io2hvac and, transitively, hvac2ducts)"
     echo "     - Uses hvac-building-integration module (no external repo needed)"
     echo ""
     read -p "Enter your choice (1-6): " choice
@@ -221,7 +221,7 @@ if [ "$INTERACTIVE_MODE" = true ]; then
             ;;
         6)
             USE_HVAC=true
-            echo "Selected: HVAC MODE (io -> hvac -> building)"
+            echo "Selected: HVAC MODE (io -> hvac -> ducts)"
             ;;
         *)
             echo "Invalid choice. Defaulting to INTERNAL MODE."
@@ -501,7 +501,7 @@ echo "      With semi-automatic constraint collection in reaction"
 # Determine which main class to use
 if [ "$USE_HVAC" = true ]; then
     MAIN_CLASS="edu.neu.ccs.prl.galette.vitruvius.AutomaticHvacPathExploration"
-    echo "      Main class: AutomaticHvacPathExploration (io -> hvac -> building)"
+    echo "      Main class: AutomaticHvacPathExploration (io -> hvac -> ducts)"
 elif [ "$USE_BRAKE" = true ] && [ "$USE_BRAKE_MULTIVAR" = true ]; then
     MAIN_CLASS="edu.neu.ccs.prl.galette.vitruvius.AutomaticBrakeMultiVarPathExploration"
     echo "      Main class: AutomaticBrakeMultiVarPathExploration (brake two-disc)"

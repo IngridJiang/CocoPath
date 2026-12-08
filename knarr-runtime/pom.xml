@@ -110,7 +110,7 @@
         -->
 
         <!-- Option 4: Use internal hvac-building-integration module (HVAC CASE STUDY) -->
-        <!-- One user input (fire damper x) propagated transitively io -> hvac -> building -->
+        <!-- One user input (fire damper x) propagated transitively io -> hvac -> ducts -->
 
         <!--
         <dependency>

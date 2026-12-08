@@ -12,7 +12,7 @@
 
     <artifactId>hvac-building-integration-vsum</artifactId>
     <name>HVAC-Building VSUM</name>
-    <description>VSUM scenario for the io -> hvac -> building case study with Galette symbolic execution</description>
+    <description>VSUM scenario for the io -> hvac -> ducts case study with Galette symbolic execution</description>
     <packaging>jar</packaging>
 
     <dependencies>

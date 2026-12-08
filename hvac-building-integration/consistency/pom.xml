@@ -12,7 +12,7 @@
 
     <artifactId>hvac-building-integration-consistency</artifactId>
     <name>HVAC-Building Consistency</name>
-    <description>Vitruvius reactions io2hvac and hvac2building (generated from hvacio, symbolic hooks added by hand)</description>
+    <description>Vitruvius reactions io2hvac and hvac2ducts (generated from hvacio, symbolic hooks added by hand)</description>
     <packaging>jar</packaging>
 
     <dependencies>

@@ -1,0 +1,141 @@
+import java.io.File
+import tools.vitruv.methodologisttemplate.model.ducts.DuctKind
+import tools.vitruv.methodologisttemplate.model.ducts.DuctsFactory
+import tools.vitruv.methodologisttemplate.model.ducts.DuctSegment
+
+import "http://vitruv.tools/methodologisttemplate/hvac" as hvac
+import "http://vitruv.tools/methodologisttemplate/ducts" as ducts
+
+// Second hop of the chain io -> hvac -> ducts.
+// The fire damper x-coordinate chosen by the user in io2hvac decides where the damper goes in the
+// duct network (installation view). Placement rules:
+//   1. a fire damper belongs where a duct crosses a fire wall;
+//   2. the duct there must not be a smoke extraction duct (needs a smoke control damper instead);
+//   3. at most one damper per duct segment and fire wall;
+//   4. if no duct runs there, a new segment is needed; the user chooses whether it merges with
+//      the nearest compatible segment or runs from the room border through the wall to an outlet.
+
+reactions: hvac2ducts
+in reaction to changes in hvac
+execute actions in ducts
+
+
+reaction AirSystemInsertedAsRoot {
+	after element hvac::AirSystem inserted as root
+
+	call createAndRegisterDuctNetwork(newValue)
+}
+
+routine createAndRegisterDuctNetwork(hvac::AirSystem airSystem) {
+	match {
+		require absence of ducts::DuctNetwork corresponding to airSystem
+	}
+	create {
+		val network = new ducts::DuctNetwork
+	}
+	update {
+		network.name = airSystem.name
+		persistProjectRelative(airSystem, network, new File("").toString() + "example.ducts")
+
+		addCorrespondenceBetween(airSystem, network)
+	}
+}
+
+
+reaction HvacFireDamperInsertedIntoAirSystem {
+	after element hvac::FireDamper inserted in hvac::AirSystem[components]
+
+	call placeFireDamper(affectedEObject, newValue)
+}
+
+routine placeFireDamper(hvac::AirSystem airSystem, hvac::FireDamper damper) {
+	match {
+		val network = retrieve ducts::DuctNetwork corresponding to airSystem
+	}
+	update {
+		val x = damper.position.x
+		val MAX_MERGE_GAP = 100
+		val OUTLET_LENGTH = 30
+
+		// Rule 1: damper at a fire wall
+		val wall = network.fireWalls.findFirst[w | x >= w.positionX && x <= w.positionX + w.thickness]
+		if (wall === null) {
+			val issue = DuctsFactory.eINSTANCE.createComplianceIssue
+			issue.elementId = damper.id
+			issue.message = "Fire damper not located at a fire wall"
+			network.issues.add(issue)
+			addCorrespondenceBetween(damper, issue)
+			return
+		}
+		val wallEnd = wall.positionX + wall.thickness
+
+		val segment = network.segments.findFirst[s | x >= s.startX && x <= s.endX]
+		var DuctSegment target = null
+		var String problem = null
+		if (segment !== null) {
+			// Rules 2 and 3: right kind, not yet occupied at this wall
+			if (segment.kind == DuctKind.SMOKE_EXTRACTION) {
+				problem = "Smoke extraction duct needs a smoke control damper"
+			} else if (segment.dampers.exists[d | d.wall == wall]) {
+				problem = "Duct already has a damper at this fire wall"
+			} else {
+				target = segment
+			}
+		} else {
+			// Rule 4: no duct at x; new segment, merged or from the room border
+			val CHOICE_MSG = "No duct at the damper position. 0 = extend the nearest compatible duct, 1 = new duct from the room border to an outlet"
+			val choiceInput = userInteractor.textInputDialogBuilder.message(CHOICE_MSG).startInteraction()
+			var choice = -1
+			try {
+				choice = Integer::parseInt(choiceInput)
+			} catch (Exception e) {}
+
+			if (choice == 0) {
+				val base = network.segments.findFirst[s | s.kind != DuctKind.SMOKE_EXTRACTION
+					&& s.endX <= wall.positionX && wall.positionX - s.endX <= MAX_MERGE_GAP]
+				if (base === null) {
+					problem = "No compatible duct to merge with"
+				} else {
+					val merged = DuctsFactory.eINSTANCE.createDuctSegment
+					merged.id = "seg-" + damper.id
+					merged.kind = base.kind
+					merged.startX = base.endX
+					merged.endX = wallEnd + OUTLET_LENGTH
+					merged.connectedTo.add(base)
+					network.segments.add(merged)
+					target = merged
+				}
+			} else if (choice == 1) {
+				val room = network.rooms.findFirst[r | r.startX == wallEnd]
+				if (room === null || wallEnd + OUTLET_LENGTH > room.endX) {
+					problem = "New duct must run from a room border to an outlet in the room"
+				} else {
+					val fresh = DuctsFactory.eINSTANCE.createDuctSegment
+					fresh.id = "seg-" + damper.id
+					fresh.kind = DuctKind.SUPPLY_AIR
+					fresh.startX = wall.positionX
+					fresh.endX = wallEnd + OUTLET_LENGTH
+					network.segments.add(fresh)
+					target = fresh
+				}
+			} else {
+				problem = "Invalid choice for the new duct"
+			}
+		}
+
+		if (target !== null) {
+			val placement = DuctsFactory.eINSTANCE.createDamperPlacement
+			placement.hvacElementId = damper.id
+			placement.x = x
+			placement.wall = wall
+			target.dampers.add(placement)
+			addCorrespondenceBetween(damper, placement)
+		} else {
+			val issue = DuctsFactory.eINSTANCE.createComplianceIssue
+			issue.elementId = damper.id
+			issue.message = problem
+			network.issues.add(issue)
+			addCorrespondenceBetween(damper, issue)
+		}
+	}
+}
