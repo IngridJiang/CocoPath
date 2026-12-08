@@ -15,7 +15,7 @@
 #   .\run-symbolic-execution-adapted.ps1 -MultiVar          # Multi-variable mode (25 paths, full Vitruvius)
 #   .\run-symbolic-execution-adapted.ps1 -Brake             # TinyBrake single-disc (2 vars)
 #   .\run-symbolic-execution-adapted.ps1 -BrakeMultiVar     # TinyBrake two-disc (4 vars)
-#   .\run-symbolic-execution-adapted.ps1 -Hvac              # io -> hvac -> ducts, input x across two hops (15 paths)
+#   .\run-symbolic-execution-adapted.ps1 -Hvac              # io -> hvac -> ducts, input x across two hops (3 scenarios x 15 paths)
 #   .\run-symbolic-execution-adapted.ps1 -ForceRebuild      # Force rebuild even if sources unchanged
 #
 # Or specify custom path:
@@ -123,7 +123,7 @@ if ($INTERACTIVE_MODE) {
     Write-Host ""
     Write-Host "  6) HVAC MODE (io -> hvac -> ducts, fire damper x across two consistency steps + duct choice)" -ForegroundColor Cyan
     Write-Host "     - Output: io/hvac/ducts XMI models" -ForegroundColor Gray
-    Write-Host "     - Explores: 15 paths (fire damper x checked by io2hvac and, transitively, hvac2ducts)" -ForegroundColor Gray
+    Write-Host "     - Explores: 3 duct scenarios x 15 paths (fire damper x checked by io2hvac and, transitively, hvac2ducts)" -ForegroundColor Gray
     Write-Host "     - Uses hvac-building-integration module (no external repo needed)" -ForegroundColor Gray
     Write-Host ""
     $choice = Read-Host "Enter your choice (1-6)"
@@ -571,8 +571,8 @@ Write-Host "====================================================================
 Write-Host ""
 if ($Hvac) {
     Write-Host "Generated files:" -ForegroundColor Cyan
-    Write-Host "  - execution_paths_hvac.json            (Path exploration results)" -ForegroundColor White
-    Write-Host "  - galette-output-hvac-*/               (Model outputs per path)" -ForegroundColor White
+    Write-Host "  - execution_paths_hvac.json            (Path exploration results, all scenarios)" -ForegroundColor White
+    Write-Host "  - galette-output-hvac-<scenario>-*/    (Model outputs per path)" -ForegroundColor White
     Write-Host ""
 } elseif ($Brake -and $BrakeMultiVar) {
     Write-Host "Generated files:" -ForegroundColor Cyan

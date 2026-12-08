@@ -17,7 +17,7 @@
 #   ./run-symbolic-execution.sh --multivar    # Multi-variable mode (25 paths, full Vitruvius)
 #   ./run-symbolic-execution.sh --brake       # TinyBrake single-disc (2 vars: profile+calib)
 #   ./run-symbolic-execution.sh --brake-multivar  # TinyBrake two-disc (4 vars)
-#   ./run-symbolic-execution.sh --hvac        # io -> hvac -> ducts, input x across two hops (15 paths)
+#   ./run-symbolic-execution.sh --hvac        # io -> hvac -> ducts, input x across two hops (3 scenarios x 15 paths)
 #   ./run-symbolic-execution.sh --force-rebuild  # Force rebuild of Amalthea-acset even if sources unchanged
 #
 # ============================================================================
@@ -184,7 +184,7 @@ if [ "$INTERACTIVE_MODE" = true ]; then
     echo ""
     echo "  6) HVAC MODE (io -> hvac -> ducts, fire damper x across two consistency steps + duct choice)"
     echo "     - Output: io/hvac/ducts XMI models"
-    echo "     - Explores: 15 paths (fire damper x checked by io2hvac and, transitively, hvac2ducts)"
+    echo "     - Explores: 3 duct scenarios x 15 paths (fire damper x checked by io2hvac and, transitively, hvac2ducts)"
     echo "     - Uses hvac-building-integration module (no external repo needed)"
     echo ""
     read -p "Enter your choice (1-6): " choice
@@ -606,8 +606,8 @@ echo "==========================================================================
 echo ""
 if [ "$USE_HVAC" = true ]; then
     echo "Generated files:"
-    echo "  - execution_paths_hvac.json            (Path exploration results)"
-    echo "  - galette-output-hvac-*/               (Model outputs per path)"
+    echo "  - execution_paths_hvac.json            (Path exploration results, all scenarios)"
+    echo "  - galette-output-hvac-<scenario>-*/    (Model outputs per path)"
     echo ""
 elif [ "$USE_BRAKE" = true ] && [ "$USE_BRAKE_MULTIVAR" = true ]; then
     echo "Generated files:"

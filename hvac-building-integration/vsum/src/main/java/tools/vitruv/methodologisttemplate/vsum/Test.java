@@ -50,12 +50,19 @@ import tools.vitruv.methodologisttemplate.model.io.IoPackage;
  * smoke extraction duct and has no damper at that wall yet. If no duct runs there, hvac2ducts asks a second
  * question: extend the nearest compatible duct (0) or lay a new duct from the room border to an outlet (1).
  *
- * <p>Fixed scenario along x (room 1000, hvac duct [100, 700]); y and z are concrete (50, 50):
+ * <p>The hvac model is the same in every scenario (room 1000, hvac duct [100, 700]); y and z are concrete
+ * (50, 50). The duct network differs per scenario (see {@link #SCENARIOS}); rooms lie between the fire walls.
+ * Each scenario has 4 fire walls with W3 outside every segment, so the paths have the same structure and
+ * only the outcomes differ:
  *
  * <pre>
- *   fire walls  W1 [200,220]  W2 [300,320]  W3 [450,470]  W4 [600,620]
- *   rooms       R1 [0,200]  R2 [220,300]  R3 [320,450]  R4 [470,600]  R5 [620,1000]
- *   segments    S1 supply air [100,380], damper fd0 at W1;  S2 smoke extraction [520,700]
+ *   baseline     walls 200, 300, 450, 600 (thickness 20)
+ *                S1 supply air [100,380], damper fd0 at W1;  S2 smoke extraction [520,700]
+ *   smoke-first  walls as baseline
+ *                S1 smoke extraction [100,380];  S2 supply air [520,700]
+ *   tight        walls 200, 300, 450, 490 (room between W3 and W4 too short for an outlet)
+ *                S1 exhaust air [100,340], damper fd0 at W2 (110 from W3, too far to merge);
+ *                S2 exhaust air [480,700]
  * </pre>
  */
 public class Test {
@@ -63,9 +70,69 @@ public class Test {
     public static final int ROOM_SIZE = 1000;
     public static final int DUCT_X = 100;
     public static final int DUCT_LENGTH = 600;
+    public static final int WALL_THICKNESS = 20;
 
-    /** Fire walls as {positionX, thickness}. */
-    public static final int[][] WALLS = {{200, 20}, {300, 20}, {450, 20}, {600, 20}};
+    /** Duct segment of a scenario; {@code occupiedWall} is the index of the wall with damper fd0, or -1. */
+    public static final class SegmentSpec {
+        final String id;
+        final DuctKind kind;
+        final int startX;
+        final int endX;
+        final int occupiedWall;
+
+        SegmentSpec(String id, DuctKind kind, int startX, int endX, int occupiedWall) {
+            this.id = id;
+            this.kind = kind;
+            this.startX = startX;
+            this.endX = endX;
+            this.occupiedWall = occupiedWall;
+        }
+    }
+
+    /** Duct network layout: fire wall positions (x) and segments. */
+    public static final class Scenario {
+        final String name;
+        final int[] wallX;
+        final List<SegmentSpec> segments;
+
+        Scenario(String name, int[] wallX, List<SegmentSpec> segments) {
+            this.name = name;
+            this.wallX = wallX;
+            this.segments = segments;
+        }
+    }
+
+    public static final List<Scenario> SCENARIOS = List.of(
+            new Scenario(
+                    "baseline",
+                    new int[] {200, 300, 450, 600},
+                    List.of(
+                            new SegmentSpec("S1", DuctKind.SUPPLY_AIR, 100, 380, 0),
+                            new SegmentSpec("S2", DuctKind.SMOKE_EXTRACTION, 520, 700, -1))),
+            new Scenario(
+                    "smoke-first",
+                    new int[] {200, 300, 450, 600},
+                    List.of(
+                            new SegmentSpec("S1", DuctKind.SMOKE_EXTRACTION, 100, 380, -1),
+                            new SegmentSpec("S2", DuctKind.SUPPLY_AIR, 520, 700, -1))),
+            new Scenario(
+                    "tight",
+                    new int[] {200, 300, 450, 490},
+                    List.of(
+                            new SegmentSpec("S1", DuctKind.EXHAUST_AIR, 100, 340, 1),
+                            new SegmentSpec("S2", DuctKind.EXHAUST_AIR, 480, 700, -1))));
+
+    /** Scenario names in {@link #SCENARIOS} order (used by the exploration driver via reflection). */
+    public static List<String> scenarioNames() {
+        return SCENARIOS.stream().map(s -> s.name).toList();
+    }
+
+    private static Scenario scenario(String name) {
+        return SCENARIOS.stream()
+                .filter(s -> s.name.equals(name))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown scenario " + name));
+    }
 
     static {
         IoPackage.eINSTANCE.eClass();
@@ -77,14 +144,21 @@ public class Test {
         }
     }
 
+    /** Inserts one io::FireDamper in the baseline scenario. */
+    public String insertFireDamper(Path projectDir, int x, int ductChoice) {
+        return insertFireDamper(projectDir, "baseline", x, ductChoice);
+    }
+
     /**
      * Inserts one io::FireDamper.
      *
+     * @param scenarioName duct network layout, one of {@link #scenarioNames()}
      * @param x user input for the x-coordinate (asked by io2hvac)
      * @param ductChoice user input for the new-duct question (asked by hvac2ducts only if no duct runs at x)
      * @return outcome read back from the duct network
      */
-    public String insertFireDamper(Path projectDir, int x, int ductChoice) {
+    public String insertFireDamper(Path projectDir, String scenarioName, int x, int ductChoice) {
+        Scenario scenario = scenario(scenarioName);
         TestUserInteraction ui = new TestUserInteraction();
         ui.addNextTextInput(Integer.toString(x));
         ui.addNextTextInput("50");
@@ -103,7 +177,7 @@ public class Test {
         registerIoAutomationSystem(vsum, projectDir);
         // 2. constraints of both target domains, set before the interaction
         defineRoomAndDuct(vsum);
-        defineDuctNetwork(vsum);
+        defineDuctNetwork(vsum, scenario);
         // 3. user interaction(s), propagated io -> hvac -> ducts
         insertIoFireDamper(vsum);
 
@@ -112,15 +186,16 @@ public class Test {
                 .iterator()
                 .next();
         String outcome = outcome(network, "fd1");
-        System.out.println(
-                "[HvacTest] input x = " + x + ", ductChoice = " + ductChoice + " -> ducts outcome: " + outcome);
+        System.out.println("[HvacTest] scenario " + scenarioName + ", input x = " + x + ", ductChoice = " + ductChoice
+                + " -> ducts outcome: " + outcome);
 
         try {
             Path outDir = projectDir.resolve("galette-test-output");
             mergeAndSave(vsum, outDir, "vsum-output.xmi");
             Files.writeString(
                     outDir.resolve("outcome.txt"),
-                    "x=" + x + " ductChoice=" + ductChoice + " outcome=" + outcome + System.lineSeparator());
+                    "scenario=" + scenarioName + " x=" + x + " ductChoice=" + ductChoice + " outcome=" + outcome
+                            + System.lineSeparator());
         } catch (IOException e) {
             throw new RuntimeException("Could not persist VSUM result", e);
         }
@@ -183,32 +258,36 @@ public class Test {
         });
     }
 
-    private void defineDuctNetwork(VirtualModel vsum) {
+    private void defineDuctNetwork(VirtualModel vsum, Scenario scenario) {
         CommittableView view = getDefaultView(vsum, List.of(DuctNetwork.class)).withChangeDerivingTrait();
         modifyView(view, v -> {
             DuctNetwork network = v.getRootObjects(DuctNetwork.class).iterator().next();
             DuctsFactory f = DuctsFactory.eINSTANCE;
 
+            int[] wallX = scenario.wallX;
             int roomStart = 0;
-            for (int i = 0; i < WALLS.length; i++) {
+            for (int i = 0; i < wallX.length; i++) {
                 FireWall wall = f.createFireWall();
                 wall.setId("W" + (i + 1));
-                wall.setPositionX(WALLS[i][0]);
-                wall.setThickness(WALLS[i][1]);
+                wall.setPositionX(wallX[i]);
+                wall.setThickness(WALL_THICKNESS);
                 network.getFireWalls().add(wall);
-                network.getRooms().add(room(f, "R" + (i + 1), roomStart, WALLS[i][0]));
-                roomStart = WALLS[i][0] + WALLS[i][1];
+                network.getRooms().add(room(f, "R" + (i + 1), roomStart, wallX[i]));
+                roomStart = wallX[i] + WALL_THICKNESS;
             }
-            network.getRooms().add(room(f, "R" + (WALLS.length + 1), roomStart, ROOM_SIZE));
+            network.getRooms().add(room(f, "R" + (wallX.length + 1), roomStart, ROOM_SIZE));
 
-            DuctSegment s1 = segment(f, "S1", DuctKind.SUPPLY_AIR, 100, 380);
-            DamperPlacement existing = f.createDamperPlacement();
-            existing.setHvacElementId("fd0");
-            existing.setX(210);
-            existing.setWall(network.getFireWalls().get(0));
-            s1.getDampers().add(existing);
-            network.getSegments().add(s1);
-            network.getSegments().add(segment(f, "S2", DuctKind.SMOKE_EXTRACTION, 520, 700));
+            for (SegmentSpec spec : scenario.segments) {
+                DuctSegment segment = segment(f, spec.id, spec.kind, spec.startX, spec.endX);
+                if (spec.occupiedWall >= 0) {
+                    DamperPlacement existing = f.createDamperPlacement();
+                    existing.setHvacElementId("fd0");
+                    existing.setX(wallX[spec.occupiedWall] + WALL_THICKNESS / 2);
+                    existing.setWall(network.getFireWalls().get(spec.occupiedWall));
+                    segment.getDampers().add(existing);
+                }
+                network.getSegments().add(segment);
+            }
         });
     }
 

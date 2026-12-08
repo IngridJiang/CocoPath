@@ -169,7 +169,7 @@ cd knarr-runtime
 ./run-symbolic-execution-adapted.sh --multivar        # Multi-variable AMALTHEA exploration (25 paths)
 ./run-symbolic-execution-adapted.sh --brake           # BrakeDisc-ControlSystem, single disc (10 paths)
 ./run-symbolic-execution-adapted.sh --brake-multivar  # BrakeDisc-ControlSystem, two discs 
-./run-symbolic-execution-adapted.sh --hvac           # io -> hvac -> ducts, input x across two CPRs (15 paths)
+./run-symbolic-execution-adapted.sh --hvac           # io -> hvac -> ducts, input x across two CPRs (3 scenarios x 15 paths)
 ```
 
 **Windows:**
@@ -215,8 +215,9 @@ run-symbolic-execution-adapted.bat brake-multivar
 #### HVAC-Ducts (`--hvac` / `-Hvac`)
 - Symbolic input fire damper x, constrained by two CPRs that write to two different metamodels;
   a second input (duct choice) is asked only if no duct runs at x
-- Generates 15 paths, explored with `PathExplorer.exploreAllBranches`
-- Output: `execution_paths_hvac.json` and models in `galette-output-hvac-{x}_{choice}/`
+- Runs one exploration per duct network scenario (3 scenarios x 15 paths), with `PathExplorer.exploreAllBranches`
+- Output: `execution_paths_hvac.json` (all scenarios, `scenario` = index), `execution_paths_hvac_{scenario}.json`
+  and models in `galette-output-hvac-{scenario}-{x}_{choice}/`
 
 ### Expected Output
 
@@ -326,30 +327,34 @@ One user interaction touches two metamodels transitively:
    A valid placement creates a `ducts::DamperPlacement`; a violation creates a `ducts::ComplianceIssue`.
 
 Galette keeps the taint tag of the input through the hvac model, so the hop-2 comparisons are recorded
-on the same symbolic variable. Scenario (`Test`): room length 1000, hvac duct x in [100, 700]; fire walls
-W1 [200, 220], W2 [300, 320], W3 [450, 470], W4 [600, 620]; segment S1 (supply air) [100, 380] with an
-existing damper at W1; segment S2 (smoke extraction) [520, 700]; no segment at W3.
+on the same symbolic variable.
 
-| Path | x | choice | hop 1 (hvac) | hop 2 (ducts) |
-|---|---|---|---|---|
-| 1 | x < 0 | – | invalid, x = 0 | ComplianceIssue: not at a fire wall (no constraint, x concrete) |
-| 2 | x > 1000 | – | invalid, x = 0 | ComplianceIssue: not at a fire wall |
-| 3 | 0 <= x < 100 | – | invalid, x = 0 | ComplianceIssue: not at a fire wall |
-| 4 | 700 < x <= 1000 | – | invalid, x = 0 | ComplianceIssue: not at a fire wall |
-| 5 | 100 <= x < 200 | – | valid | ComplianceIssue: not at a fire wall |
-| 6 | 200 <= x <= 220 (W1) | – | valid | ComplianceIssue: S1 already has a damper at W1 |
-| 7 | 220 < x < 300 | – | valid | ComplianceIssue: not at a fire wall |
-| 8 | 300 <= x <= 320 (W2) | – | valid | DamperPlacement in S1 |
-| 9 | 320 < x < 450 | – | valid | ComplianceIssue: not at a fire wall |
-| 10 | 450 <= x <= 470 (W3) | 0 | valid | DamperPlacement in a new segment merged with S1 |
-| 11 | 450 <= x <= 470 (W3) | 1 | valid | DamperPlacement in a new segment from the room border |
-| 12 | 450 <= x <= 470 (W3) | other | valid | ComplianceIssue: invalid choice |
-| 13 | 470 < x < 600 | – | valid | ComplianceIssue: not at a fire wall |
-| 14 | 600 <= x <= 620 (W4) | – | valid | ComplianceIssue: S2 is a smoke extraction duct |
-| 15 | 620 < x <= 700 | – | valid | ComplianceIssue: not at a fire wall |
+Duct kind, occupancy and layout are not symbolic. Instead, `Test.SCENARIOS` defines three duct networks,
+and the exploration runs once per scenario (symbolic state reset in between). The hvac model is the same
+in all of them: room length 1000, hvac duct x in [100, 700]. Walls are 20 thick; rooms lie between them.
 
-`exploreAllBranches` negates every branch of each path prefix (generational search) and finds all 15;
-the choice variable is added to the input vector once it first appears.
+| Scenario | Fire walls (x) | S1 | S2 |
+|---|---|---|---|
+| baseline | 200, 300, 450, 600 | supply air [100, 380], damper at W1 | smoke extraction [520, 700] |
+| smoke-first | 200, 300, 450, 600 | smoke extraction [100, 380] | supply air [520, 700] |
+| tight | 200, 300, 450, 490 | exhaust air [100, 340], damper at W2 | exhaust air [480, 700] |
+
+In every scenario W3 lies outside all segments, so the branch structure, and thus the 15 paths, is the
+same; only the outcomes differ:
+
+| Paths | x | choice | baseline | smoke-first | tight |
+|---|---|---|---|---|---|
+| 1–4 | x < 0, x > 1000, 0 <= x < 100, 700 < x <= 1000 | – | not at a fire wall (hop 1 invalid, x = 0) | same | same |
+| 5 gaps | x between walls or outside W1–W4 | – | not at a fire wall | same | same |
+| W1 | [200, 220] | – | S1 already has a damper | smoke extraction duct | placed in S1 |
+| W2 | [300, 320] | – | placed in S1 | smoke extraction duct | S1 already has a damper |
+| W3 | [450, 470] | 0 | placed in new segment merged with S1 | no compatible duct to merge with | no compatible duct to merge with (gap 110) |
+| W3 | [450, 470] | 1 | placed in new segment from room border | placed in new segment from room border | room too short for an outlet |
+| W3 | [450, 470] | other | invalid choice | invalid choice | invalid choice |
+| W4 | baseline, smoke-first [600, 620]; tight [490, 510] | – | smoke extraction duct | placed in S2 | placed in S2 |
+
+`exploreAllBranches` negates every branch of each path prefix (generational search) and finds all 15
+paths per scenario; the choice variable is added to the input vector once it first appears.
 
 The reactions are kept as `consistency/src/main/reactions/*.reactions` for reference; the build uses the
 generated Java in `consistency/src/main/java`, where `CreateAndInsertFireDamperRoutine` and
