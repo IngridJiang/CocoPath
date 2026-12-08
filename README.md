@@ -306,6 +306,8 @@ No external repository is needed: the `tinybrake-integration` module is built lo
 
 ## Case Study: HVAC-Ducts (transitive propagation)
 
+Detailed description (motivation, scenarios, all paths): [hvac-building-integration/README.md](hvac-building-integration/README.md).
+
 Derived from the hvacio example (IO automation and HVAC metamodels) plus a third domain, `ducts`: the
 installation view of the duct network with rooms, fire walls, duct segments and damper placements.
 One user interaction touches two metamodels transitively:
